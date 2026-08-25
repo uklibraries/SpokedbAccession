@@ -11,128 +11,109 @@
  * 
  * @package Omeka\Plugins\spokedbAccession
  */
-    class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin
-    {
-    
+class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin
+{
+
     // Define Hooks
 
     protected $_hooks = array(
         'install',
         'uninstall',
-	'admin_footer',
-	'define_routes'
-	);
-	
+        'admin_footer',
+        'define_routes'
+    );
+
     public function hookInstall()
     {
-      
+
     }
-    
+
     public function hookUninstall()
     {
-     
+
     }
-	
+
     function hookDefineRoutes($args)
     {
-    $router = $args['router'];
-
+        $router = $args['router'];
     }
-	
+
     # Ensure that interviews have an accession number.
     #
-    # The interview must be assigned to a collection to get an accession
-    # number.  
-    
-    public function hookAdminFooter(){
-        $actual_link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]"; 
+    # The interview must be assigned to a collection to get an accession number...
+    // e.g., 2024oh_0608_arh0027  
+    //          YYYY,  'oh',  total # acc#s for current year (zero-pad),        underscore,     project         increment count # of items in collection        
+    //          2024,  'oh',  0608                                               '_'             'e.g., arh      0027
+    public function hookAdminFooter() { 
 
-        if (strpos($actual_link, '/items/edit/') !== false) {
-        $interview_accession = metadata('item', array('General', 'Interview Accession'));
-        $collection = get_collection_for_item();
-        if ($collection) {
-        $collectionId = metadata($collection, 'id');
-        $nitems = metadata($collection, 'total items');
-        }
-        if ($interview_accession == NULL && $collectionId !== NULL) {
-            $proj = metadata($collection, array('Project', 'Project Code'));
-	    $curYear = date('Y');
-	    $abrev = "oh";
-	    settype($numvar,'integer');
-	    $proj_test = "_" . $proj . $numvar;
-	    $items = get_records('Item', array(), 30000);
-            $all_accessions = array();
-	    
-	    set_loop_records('items', $items);
-	    foreach (loop('items') as $item): 
-	    $accnums = metadata('item', array('General','Interview Accession'));
-	    $accessions[] = $accnums;
-	    endforeach;
-	    
-	    $numof = array();
-	    
-	    foreach($accessions as $accession) {
-	    if (strpos($accession, $curYear) !== false) {
-	    $totalints = substr($accession, 0, 9);
-	    $totalints = strtok($accession, '_');
-	    $digits = substr($totalints, -3);
-	    $digits = substr($totalints, 6);
-	    $numof[] = $digits;
-		}
-	    }
-    	
-    	    if (!empty($numof)) { 
-    	    $total_seq = (max($numof));
-            } else {
-            $total_seq = 0;
-            }
-    	
-	    $numbers = array();
-	    
-	    foreach($accessions as $accession) {
-	    if (strpos($accession, $proj_test) !== false) {
-	    $arrseqs = explode("_", $accession);
-            $seqs = $arrseqs[1];
-	    $seqs = str_replace("$proj","","$seqs");
-	    $numbers[] = $seqs;
-		}
-	    }
+        $items_edit_url = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
 
-	    if (!empty($numbers)) { 
-    	    $seq = (max($numbers));
-            } else {
-            $seq = 0;
-            }
+        // Only fire on items/edit... 
+        if (strpos($items_edit_url, '/items/edit/') !== false) {
 
-	    $plus_one = 1;
-	    $sum_total_seq = $total_seq + $plus_one;
-	    $sum_total_seq = str_pad($sum_total_seq,4,"0",STR_PAD_LEFT);
-	    $sum_seq = $seq + $plus_one;
-	    $sum_seq = str_pad($sum_seq,4,"0",STR_PAD_LEFT);
-	    $oh = "oh";
-	    $div = "_";
-            $new_accession = $curYear . $oh . $sum_total_seq . $div . $proj . $sum_seq;
-            } else { 
             $new_accession = "";
+            $current_year = date('Y');
+            $oh = "oh";
+            
+            $interview_accession = metadata('item', array('General', 'Interview Accession'));
+            $collection = get_collection_for_item();
+
+            // If collection exists, we can access the collection meta data to get the collection_id
+            if ($collection) {
+                $collection_id = metadata($collection, 'id');  // e.g. 58760 from om2_collection
+                // ... and retrieve the total number of items in the collection... if needed...
+                $count_by_collection = metadata($collection, 'total items'); // e.g., 27 items in collection
             }
-        
-    	?>
-    	<script>
+
+              // If there is a collection associated with this item, but NO accession number, then proceed...
+              if ($interview_accession == NULL && $collection_id !== NULL) {
+                
+                $project = metadata($collection, array('Project', 'Project Code'));
+                                
+                // SQL
+                // Note: In PHP's sprintf() function, the percent sign (%) is a special character used to define format specifiers. 
+                //      To use an actual literal % character as a "wildcard" within the resulting string, you must escape it by using a double percent sign (%%). 
+                $total_by_year_sql = "SELECT count(et.id) as year_total from om2_element_texts et WHERE et.element_id = '252' AND et.text LIKE '%d%%'";
+                $count_total_by_year_query = sprintf($total_by_year_sql, $current_year);
+
+                // SQL queries
+                $db = get_db();
+                $count_total_by_year_result = $db->fetchAll($count_total_by_year_query);
+
+                // Default values... possibly modified via next statements...
+                $count_by_year_next_padded = '0001';
+                $count_by_collection_padded = '0001';
+
+                if ($count_total_by_year_result[0]['year_total'] > 0 ) {
+                    $count_by_year = $count_total_by_year_result[0]['year_total'];    
+                    $count_by_year_next = intval($count_by_year) + 1;
+                    $count_by_year_next_padded = str_pad($count_by_year_next, 4, "0", STR_PAD_LEFT);                
+                }
+
+                if ($count_by_collection > 0) {        
+                    $count_by_collection_padded = str_pad($count_by_collection, 4, 0, STR_PAD_LEFT);
+                }
+
+                // Build the accession
+                $new_accession = $current_year . $oh . $count_by_year_next_padded . "_" . $project . $count_by_collection_padded;
+?>
+    <script>
         var myAccession = document.getElementById("Elements-252-0-text");
         if (myAccession && myAccession.value) {
             console.log("My input has a value!");
-        } else  {
-        window.addEventListener('load', function() {
-        document.getElementById("Elements-252-0-text").value = "<?php echo $new_accession; // HTML ?>";
-       });
+        } else {
+            window.addEventListener('load', function () {
+                document.getElementById("Elements-252-0-text").value = "<?php echo $new_accession; // HTML ?>";
+            });
 
         }
-       </script>
-    
-        <?php
-        } elseif (strpos($actual_link, '/items/edit/') == false) {
-        //do nothing
-        }    
-    
+    </script>
+
+<?php
+        } elseif (strpos($items_edit_url, '/items/edit/') == false) {
+            // do nothing
+        }
+
+        }
     }
 }
