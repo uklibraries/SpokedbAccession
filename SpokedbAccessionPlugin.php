@@ -62,6 +62,8 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin
             if ($collection) {
                 $collection_id = metadata($collection, 'id');  // e.g. 58760 from om2_collection
                 // ... and retrieve the total number of items in the collection... if needed...
+
+                //TODO... replace this count with query that pulls the last, largest number of collection.... 
                 $count_by_collection = metadata($collection, 'total items'); // e.g., 27 items in collection
             }
 
