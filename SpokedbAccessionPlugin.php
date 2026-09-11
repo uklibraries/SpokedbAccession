@@ -62,25 +62,61 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin
             if ($collection) {
                 $collection_id = metadata($collection, 'id');  // e.g. 58760 from om2_collection
                 // ... and retrieve the total number of items in the collection... if needed...
-
-                //TODO... replace this count with query that pulls the last, largest number of collection.... 
-                $count_by_collection = metadata($collection, 'total items'); // e.g., 27 items in collection
+                // $count_by_collection = metadata($collection, 'total items'); // e.g., 27 items in collection
             }
-
+    
               // If there is a collection associated with this item, but NO accession number, then proceed...
               if ($interview_accession == NULL && $collection_id !== NULL) {
                 
-                $project = metadata($collection, array('Project', 'Project Code'));
+                $project_abbreviation = metadata($collection, array('Project', 'Project Code'));
                                 
                 // SQL
                 // Note: In PHP's sprintf() function, the percent sign (%) is a special character used to define format specifiers. 
                 //      To use an actual literal % character as a "wildcard" within the resulting string, you must escape it by using a double percent sign (%%). 
+
                 $total_by_year_sql = "SELECT count(et.id) as year_total from om2_element_texts et WHERE et.element_id = '252' AND et.text LIKE '%d%%'";
                 $count_total_by_year_query = sprintf($total_by_year_sql, $current_year);
+                $count_by_collection_sql = "SELECT MAX(et.text) AS max_id FROM om2_items i JOIN om2_element_texts et ON i.id = et.record_id WHERE i.collection_id = '" . $collection_id . "' AND et.record_type = 'Item' AND et.element_id IN (252) ORDER BY et.text DESC";
 
                 // SQL queries
                 $db = get_db();
                 $count_total_by_year_result = $db->fetchAll($count_total_by_year_query);
+                
+                $count_by_collection_query = $db->fetchAll($count_by_collection_sql);
+                $count_by_collection_results = $count_by_collection_query[0]['max_id'];
+
+                if ($count_by_collection_results) {
+                    
+                    // $counters = preg_match('(\d{1,5})"$', $count, $matches);
+                    // $counters = 
+                   
+                    // preg_match('/(\d{1,5})"$)', $count_by_collection_results, $collection_match_array);
+                    
+                    // $pattern = '/(\d{1,5})"$/';
+                    $pattern = '/\d{4}$/';
+                    $result = preg_match($pattern, $count_by_collection_results, $matchez);
+                    
+
+                    if ($result === false) {
+                        // An error occurred!
+                        echo "Regex Error Code: " . preg_last_error();
+                    } elseif ($result === 0) {
+                        echo "No matches found.";
+                    } else {
+                        $count_by_collection = $matchez[0];
+                        echo "Match found!";
+                    }
+                    
+                    // preg_match('(\d+)(?:")$', $count_by_collection_results, $collection_match_array);
+                               // /(\d+)(?:")$/
+                    
+                    // (\d+)(?:")$
+                    $x = 0;
+                }
+                // \d{1,5}$
+                // $res = preg_match('\d{1,5}$', $count_by_collection_query, $matches);
+
+
 
                 // Default values... possibly modified via next statements...
                 $count_by_year_next_padded = '0001';
@@ -92,12 +128,13 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin
                     $count_by_year_next_padded = str_pad($count_by_year_next, 4, "0", STR_PAD_LEFT);                
                 }
 
-                if ($count_by_collection > 0) {        
+                if ($count_by_collection > 0) {
+                    $z = 0;        
                     $count_by_collection_padded = str_pad($count_by_collection, 4, 0, STR_PAD_LEFT);
                 }
 
                 // Build the accession
-                $new_accession = $current_year . $oh . $count_by_year_next_padded . "_" . $project . $count_by_collection_padded;
+                $new_accession = $current_year . $oh . $count_by_year_next_padded . "_" . $project_abbreviation . $count_by_collection_padded;
 ?>
     <script>
         var myAccession = document.getElementById("Elements-252-0-text");
