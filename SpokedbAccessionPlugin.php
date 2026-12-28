@@ -35,7 +35,7 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin {
     #
     # The interview must be assigned to a collection to get an accession number...
     // e.g., 2024oh_0608_arh0027  
-    //          YYYY,  'oh',  total # acc#s for current year (zero-pad),        underscore,     project         increment count # by querying Max(et.text) based on collection_id        
+    //          YYYY,  'oh',  total # acc#s for current year (zero-pad),        underscore,     project         increment the largest four-digit suffix in this collection
     //          2024,  'oh',  0608                                               '_'             'e.g., arh      0027
     public function hookAdminFooter() { 
 
@@ -50,6 +50,7 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin {
             $collection = get_collection_for_item();
 
             // If collection exists, access the collection meta data to get the collection_id
+            $collection_id = null;
             if ($collection) {
                 $collection_id = metadata($collection, 'id');              
             }
@@ -64,36 +65,19 @@ class SpokedbAccessionPlugin extends Omeka_Plugin_AbstractPlugin {
                 //      To use an actual literal % character as a "wildcard" within the resulting string, you must escape it by using a double percent sign (%%). 
                 $total_by_year_sql = "SELECT count(et.id) as year_total from om2_element_texts et WHERE et.element_id = '252' AND et.text LIKE '%d%%'";
                 $count_total_by_year_query = sprintf($total_by_year_sql, $current_year);
-                $count_by_collection_sql = "SELECT MAX(et.text) AS max_id FROM om2_items i JOIN om2_element_texts et ON i.id = et.record_id WHERE i.collection_id = '" . $collection_id . "' AND et.record_type = 'Item' AND et.element_id IN (252) ORDER BY et.text DESC";
+                $count_by_collection_sql = "SELECT MAX(CAST(RIGHT(et.text, 4) AS UNSIGNED)) AS max_id FROM om2_items i JOIN om2_element_texts et ON i.id = et.record_id WHERE i.collection_id = '" . $collection_id . "' AND et.record_type = 'Item' AND et.element_id IN (252) AND RIGHT(et.text, 4) REGEXP '^[0-9]{4}$'";
             
                 $db = get_db();
                 $count_total_by_year_result = $db->fetchAll($count_total_by_year_query);
                 $count_by_collection_query = $db->fetchAll($count_by_collection_sql);
-                $count_by_collection_results = $count_by_collection_query[0]['max_id'];
+                $count_by_collection = intval($count_by_collection_query[0]['max_id']) + 1;
+                $count_by_collection_padded = str_pad($count_by_collection, 4, "0", STR_PAD_LEFT);
 
-                if ($count_by_collection_results) {
-                                    
-                    $pattern = '/\d{4}$/';
-                    $result = preg_match($pattern, $count_by_collection_results, $matches);
-
-                    if ($result = 1) {
-                        $count_by_collection = $matches[0];
-                        $count_by_collection = $count_by_collection + 1;
-                    }
-                }
-
-                // Default values... modified via next statements...
                 $count_by_year_next_padded = '0001';
-                $count_by_collection_padded = '0001';
-
                 if ($count_total_by_year_result[0]['year_total'] > 0 ) {
                     $count_by_year = $count_total_by_year_result[0]['year_total'];    
                     $count_by_year_next = intval($count_by_year) + 1;
                     $count_by_year_next_padded = str_pad($count_by_year_next, 4, "0", STR_PAD_LEFT);                
-                }
-
-                if ($count_by_collection > 0) {
-                    $count_by_collection_padded = str_pad($count_by_collection, 4, 0, STR_PAD_LEFT);
                 }
 
                 // Build the accession... for use in subsequent <script>
